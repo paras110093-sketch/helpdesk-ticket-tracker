@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Helpdesk Ticket Tracker</title>
+<style>
+:root{--bg:#f5f7f9;--card:#fff;--ink:#16212b;--mute:#5c6b78;--line:#d8e0e6;--accent:#0b6e75;--accent-ink:#fff;
+--high:#b3261e;--med:#a15c00;--low:#2e6b3a;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#10171d;--card:#18222b;--ink:#e8eef3;--mute:#9aabb8;--line:#2a3945;--accent:#4cc3cb;--accent-ink:#06282b;
+--high:#ff8a80;--med:#ffb74d;--low:#81c995;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,Arial,sans-serif;padding:20px}
+main{max-width:860px;margin:0 auto}
+h1{font-size:1.6rem;margin:0 0 4px}
+.sub{color:var(--mute);margin:0 0 18px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:16px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.stat b{display:block;font-size:1.5rem}
+.stat span{color:var(--mute);font-size:.85rem}
+.form,.bar{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:14px;display:grid;gap:8px}
+.form{grid-template-columns:2fr 1fr 1fr auto}
+.bar{grid-template-columns:2fr 1fr 1fr}
+input,select,button{font:inherit;padding:8px 10px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-width:0}
+button{cursor:pointer;background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+button.ghost{background:transparent;color:var(--mute);border-color:var(--line);font-weight:400;padding:4px 8px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+li{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:grid;grid-template-columns:1fr auto;gap:4px 10px;align-items:center}
+li.done .t{text-decoration:line-through;color:var(--mute)}
+.t{font-weight:600}
+.meta{color:var(--mute);font-size:.85rem;grid-column:1}
+.pr{font-weight:600}.pr.High{color:var(--high)}.pr.Medium{color:var(--med)}.pr.Low{color:var(--low)}
+.acts{grid-column:2;grid-row:1/3;display:flex;gap:6px}
+.empty{color:var(--mute);text-align:center;padding:24px}
+@media (max-width:640px){.form,.bar{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<h1>Helpdesk Ticket Tracker</h1>
+<p class="sub">Log IT support issues, set a priority, and track them until they are resolved.</p>
+
+<div class="stats" id="stats"></div>
+
+<div class="form" id="form">
+  <input id="title" placeholder="Describe the issue, e.g. Printer not connecting" aria-label="Issue">
+  <select id="category" aria-label="Category">
+    <option>Hardware</option><option>Software</option><option>Network</option><option>Account</option><option>Other</option>
+  </select>
+  <select id="priority" aria-label="Priority">
+    <option>High</option><option selected>Medium</option><option>Low</option>
+  </select>
+  <button type="button" id="addBtn">Add ticket</button>
+</div>
+
+<div class="bar">
+  <input id="search" placeholder="Search tickets" aria-label="Search tickets">
+  <select id="fStatus" aria-label="Filter by status"><option value="">All statuses</option><option>Open</option><option>Resolved</option></select>
+  <select id="fPriority" aria-label="Filter by priority"><option value="">All priorities</option><option>High</option><option>Medium</option><option>Low</option></select>
+</div>
+
+<ul id="list"></ul>
+</main>
+
+<script>
+const KEY = "helpdesk-tickets";
+let tickets = [];
+try { tickets = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { tickets = []; }
+
+const $ = id => document.getElementById(id);
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(tickets)); } catch (e) {} };
+const esc = s => s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function addTicket() {
+  const title = $("title").value.trim();
+  if (!title) { $("title").focus(); return; }
+  tickets.unshift({
+    id: Date.now(), title,
+    category: $("category").value, priority: $("priority").value,
+    status: "Open", created: new Date().toLocaleDateString("en-IN")
+  });
+  $("title").value = "";
+  save(); render();
+}
+$("addBtn").addEventListener("click", addTicket);
+$("title").addEventListener("keydown", e => { if (e.key === "Enter") addTicket(); });
+
+["search", "fStatus", "fPriority"].forEach(id => $(id).addEventListener("input", render));
+
+$("list").addEventListener("click", e => {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  const id = Number(btn.dataset.id);
+  if (btn.dataset.act === "toggle") {
+    const t = tickets.find(t => t.id === id);
+    t.status = t.status === "Open" ? "Resolved" : "Open";
+  } else if (btn.dataset.act === "delete") {
+    tickets = tickets.filter(t => t.id !== id);
+  }
+  save(); render();
+});
+
+function render() {
+  const q = $("search").value.toLowerCase();
+  const fs = $("fStatus").value, fp = $("fPriority").value;
+  const shown = tickets.filter(t =>
+    (!q || t.title.toLowerCase().includes(q) || t.category.toLowerCase().includes(q)) &&
+    (!fs || t.status === fs) && (!fp || t.priority === fp));
+
+  const open = tickets.filter(t => t.status === "Open").length;
+  const high = tickets.filter(t => t.status === "Open" && t.priority === "High").length;
+  $("stats").innerHTML =
+    `<div class="stat"><b>${tickets.length}</b><span>Total tickets</span></div>
+     <div class="stat"><b>${open}</b><span>Open</span></div>
+     <div class="stat"><b>${high}</b><span>High priority open</span></div>
+     <div class="stat"><b>${tickets.length - open}</b><span>Resolved</span></div>`;
+
+  $("list").innerHTML = shown.length ? shown.map(t => `
+    <li class="${t.status === "Resolved" ? "done" : ""}">
+      <span class="t">${esc(t.title)}</span>
+      <span class="acts">
+        <button data-act="toggle" data-id="${t.id}">${t.status === "Open" ? "Resolve" : "Reopen"}</button>
+        <button class="ghost" data-act="delete" data-id="${t.id}">Delete</button>
+      </span>
+      <span class="meta">${t.category} · <span class="pr ${t.priority}">${t.priority}</span> · ${t.status} · ${t.created}</span>
+    </li>`).join("")
+    : `<li class="empty" style="display:block">No tickets yet. Add your first issue above.</li>`;
+}
+render();
+</script>
+</body>
+</html>
